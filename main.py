@@ -1,5 +1,4 @@
 import asyncio
-import aiohttp.client_exceptions
 import twitchio
 from twitchio import eventsub
 from twitchio.ext import routines
@@ -1295,7 +1294,7 @@ class ChatClient(twitchio.Client):
                 mult = await self.rf_api.get_global_mult()
                 self._is_online = True
                 break
-            except aiohttp.client_exceptions.ClientConnectorError:
+            except ravenpy.FetchError:
                 self._is_online = False
                 logging.error("Failed to connect to RavenNest! Retrying in 5s")
                 await asyncio.sleep(5)
