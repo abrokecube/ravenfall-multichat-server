@@ -1273,7 +1273,7 @@ class ChatClient(twitchio.Client):
         """Returns True if the last API request was successful, False otherwise."""
         return self._is_online
 
-    @routines.routine(delta=timedelta(seconds=10), max_attempts=9999999)
+    @routines.routine(delta=timedelta(seconds=5), max_attempts=9999999)
     async def fetch_rf_api(self):
         # try:
         #     await ws.ping()
@@ -1754,7 +1754,7 @@ class ChatClient(twitchio.Client):
                     status_color = "#d62411"  # red
                 if training_skill_is_maxed:
                     status_color = "#0c5e36"
-                if rec_island:
+                if rec_island and char.island != Islands.Mangrove:
                     status_color = "#ff8426"  # orange
                 if char.rested_time.total_seconds() == 2 * 60 * 60:
                     status_color = "#68aed4"  # blue
