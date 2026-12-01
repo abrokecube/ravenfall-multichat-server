@@ -1573,12 +1573,16 @@ class ChatClient(twitchio.Client):
                             key=lambda x: x.value,
                         )
 
-                    if (not skill_is_maxed) and (
-                        (
-                            not char.island
-                            or char.island.value > recommended_island_max.value
+                    if (
+                        (not skill_is_maxed)
+                        and char.island != Islands.Mangrove
+                        and (
+                            (
+                                not char.island
+                                or char.island.value > recommended_island_max.value
+                            )
+                            or char.island.value < recommended_island_min.value
                         )
-                        or char.island.value < recommended_island_min.value
                     ):
                         rec_island = (
                             f"Sail to {recommended_island_max.name.capitalize()}"
@@ -1754,7 +1758,7 @@ class ChatClient(twitchio.Client):
                     status_color = "#d62411"  # red
                 if training_skill_is_maxed:
                     status_color = "#0c5e36"
-                if rec_island and char.island != Islands.Mangrove:
+                if rec_island:
                     status_color = "#ff8426"  # orange
                 if char.rested_time.total_seconds() == 2 * 60 * 60:
                     status_color = "#68aed4"  # blue
