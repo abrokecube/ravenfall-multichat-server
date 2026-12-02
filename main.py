@@ -2115,6 +2115,7 @@ class CommandServer:
                 "Raid Scroll",
                 "Exp Multiplier Scroll",
                 "Ferry Scroll",
+                "Tower Boss Scroll",
             )
             for a in scroll_names:
                 channel_scroll_counts[a] = 0
@@ -2130,7 +2131,8 @@ class CommandServer:
                 rscroll = char.get_item(ravenpy.Items.RaidScroll)
                 expscroll = char.get_item(ravenpy.Items.ExpMultiplierScroll)
                 fscroll = char.get_item("Ferry Scroll")
-                for item in (dscroll, rscroll, expscroll, fscroll):
+                tscroll = char.get_item(ravenpy.Items.TowerBossScroll)
+                for item in (dscroll, rscroll, expscroll, fscroll, tscroll):
                     if not item:
                         continue
                     total_scroll_counts[item.item.name] += item.amount
