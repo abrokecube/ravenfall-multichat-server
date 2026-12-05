@@ -588,6 +588,33 @@ class ChatClient(twitchio.Client):
                 channel_name, "Out of ferry scrolls :(", output_to_channel_id
             )
 
+    async def handle_tower_scroll(
+        self,
+        channel_id: str,
+        channel_name: str,
+        output_to_channel_id: str | None = None,
+    ):
+        # The game keeps the scroll when no beaten boss is away; the next
+        # character refresh puts the count back in that case.
+        char_datas = list(self.player_char_data.values())
+        random.shuffle(char_datas)
+        for char_data in char_datas:
+            char = char_data.char
+            channel = self.account_channels[char.twitch_id][char.index - 1]
+            if channel != channel_id:
+                continue
+            tscroll = char.get_item(ravenpy.Items.TowerBossScroll)
+            if tscroll:
+                await self.send_chat_message(
+                    char.user_name, channel_name, "!tower scroll"
+                )
+                tscroll.amount -= 1
+                break
+        else:
+            await self.send_chat_message_as_rand_user(
+                channel_name, "Out of tower boss scrolls :(", output_to_channel_id
+            )
+
     async def handle_exp_scroll(
         self,
         channel_id: str,
@@ -677,7 +704,8 @@ class ChatClient(twitchio.Client):
             rscroll = char.get_item(ravenpy.Items.RaidScroll)
             expscroll = char.get_item(ravenpy.Items.ExpMultiplierScroll)
             fscroll = char.get_item("Ferry Scroll")
-            for item in (dscroll, rscroll, expscroll, fscroll):
+            tscroll = char.get_item(ravenpy.Items.TowerBossScroll)
+            for item in (dscroll, rscroll, expscroll, fscroll, tscroll):
                 if not item:
                     continue
                 if item.item.name not in scroll_counts:
@@ -1070,6 +1098,10 @@ class ChatClient(twitchio.Client):
                     )
                 case "fs":
                     await self.handle_ferry_scroll(
+                        channel_id, channel_name, output_to_channel_id
+                    )
+                case "ts":
+                    await self.handle_tower_scroll(
                         channel_id, channel_name, output_to_channel_id
                     )
                 case "exps":
