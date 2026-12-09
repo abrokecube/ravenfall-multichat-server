@@ -145,6 +145,19 @@ async def get_characters(rfapi: ravenpy.RavenNest, user_id: str = None):
     return user_chars
 
 
+# The game sends expPerHour as a whole number, so recomputing the level-up time from it is off by up to
+# (time to level up) / expPerHour seconds. Training "all" reports Health, whose level up is often months or
+# years away, which makes that error hundreds to thousands of seconds: such characters say nothing about desync.
+MAX_DESYNC_ERROR_S = 2.0
+
+
+def desync_error_s(training_time_server: timedelta, exp_per_hour: float) -> float:
+    """The most the desync of a character can be off by, from expPerHour being rounded to a whole number."""
+    if exp_per_hour <= 0:
+        return math.inf
+    return abs(training_time_server.total_seconds()) / exp_per_hour
+
+
 @dataclass
 class CharData:
     char: ravenpy.Character
@@ -1483,15 +1496,19 @@ class ChatClient(twitchio.Client):
                         seconds=(exp_to_next_level) / (char.exp_per_hour / 60 / 60)
                     )
                     train_time_diff = training_time_exp - training_time_server
-                    desync_s = train_time_diff.total_seconds()
+                    if (
+                        desync_error_s(training_time_server, char.exp_per_hour)
+                        <= MAX_DESYNC_ERROR_S
+                    ):
+                        desync_s = train_time_diff.total_seconds()
+                        desync_samples.append(desync_s)
+                        if channel_id not in desync_samples_per_channel:
+                            desync_samples_per_channel[channel_id] = []
+                        desync_samples_per_channel[channel_id].append(desync_s)
+                        char_is_offline = (
+                            train_time_diff.total_seconds() > 60 * 3
+                        )  # 3 minutes
                     char_data_obj.desync_s = desync_s
-                    desync_samples.append(desync_s)
-                    if channel_id not in desync_samples_per_channel:
-                        desync_samples_per_channel[channel_id] = []
-                    desync_samples_per_channel[channel_id].append(desync_s)
-                    char_is_offline = (
-                        train_time_diff.total_seconds() > 60 * 3
-                    )  # 3 minutes
                 if char_is_offline:
                     status = "offline"
 
@@ -1540,7 +1557,14 @@ class ChatClient(twitchio.Client):
                 s = utils.TimeSize.SMALL
                 # train_time_format = utils.format_timedelta(training_time_server, s) + '/' + utils.format_timedelta(training_time_exp, s)
                 train_time_diff = training_time_exp - training_time_server
-                char_is_offline = train_time_diff.total_seconds() > 60 * 3  # 3 minutes
+                char_is_offline = (
+                    train_time_diff.total_seconds() > 60 * 3  # 3 minutes
+                    and (
+                        char.exp_per_hour <= 0
+                        or desync_error_s(training_time_server, char.exp_per_hour)
+                        <= MAX_DESYNC_ERROR_S
+                    )
+                )
                 if char.training in (
                     Skills.Attack,
                     Skills.Defense,
