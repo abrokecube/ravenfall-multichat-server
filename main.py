@@ -1640,8 +1640,9 @@ class ChatClient(twitchio.Client):
                             or char.island.value < recommended_island_min.value
                         )
                     ):
+                        # Never a higher island than the trained skill's.
                         rec_island = (
-                            f"Sail to {recommended_island_max.name.capitalize()}"
+                            f"Sail to {recommended_island_min.name.capitalize()}"
                         )
 
                 rec_items = []
