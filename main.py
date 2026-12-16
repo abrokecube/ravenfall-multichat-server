@@ -22,6 +22,7 @@ import aiohttp
 import random
 from aiohttp import web
 from utils.commandargs import CommandArgs
+from utils.tower import get_tower_char_ids
 
 
 load_dotenv()
@@ -1366,6 +1367,7 @@ class ChatClient(twitchio.Client):
             self.ravenfall_users[i : i + group_size]
             for i in range(0, len(self.ravenfall_users), group_size)
         ]
+        tower_char_ids = await get_tower_char_ids()
         desync_samples = []
         desync_samples_per_channel: Dict[str, List[float]] = {}
         for user_id_group in users_grouped:
@@ -1386,6 +1388,8 @@ class ChatClient(twitchio.Client):
             for char in result:
                 if char is None:
                     continue
+                if char.char_id.lower() in tower_char_ids:
+                    char.in_tower = True
                 char_key = f"{char.user_name}_{char.index}"
                 if char_key not in self.player_char_data:
                     self.player_char_data[char_key] = CharData(char)
@@ -1422,6 +1426,10 @@ class ChatClient(twitchio.Client):
                     where_island = "sailing the seas"
 
                 where = ""
+                if char.in_tower:
+                    # The island is the one they left, so it isn't shown
+                    where = "in the tower"
+                    where_island = ""
                 if char.in_raid:
                     where = "in a raid"
                 if char.in_arena:
@@ -1527,6 +1535,9 @@ class ChatClient(twitchio.Client):
                         f"{utils.pl(char.auto_join_raid_count, 'raids')}"
                     )
 
+                if char.auto_join_tower:
+                    auto_statuses.append("Auto tower")
+
                 if char.is_auto_resting and (char.auto_rest_start is not None):
                     if char.auto_rest_start != 0 or char.auto_rest_target != 120:
                         auto_statuses.append(
@@ -1574,7 +1585,7 @@ class ChatClient(twitchio.Client):
                     training_time_server /= combat_mult
                 # train_time_format = utils.format_timedelta(training_time_server, s)
                 train_time_format = utils.format_timedelta(training_time_exp, s)
-                if char.island and not char.in_onsen:
+                if (char.island or char.in_tower) and not char.in_onsen:
                     if char_is_offline:
                         train_time = ""
                     elif now < train_end_time:
@@ -1631,7 +1642,9 @@ class ChatClient(twitchio.Client):
 
                     if (
                         (not skill_is_maxed)
-                        and char.island != Islands.Mangrove
+                        # The tower pays the island's rate, so there's nowhere better to sail
+                        and not char.in_tower
+                        and char.island not in (Islands.Mangrove, Islands.Tower)
                         and (
                             (
                                 not char.island

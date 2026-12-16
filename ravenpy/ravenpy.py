@@ -142,6 +142,7 @@ class InternalGameData(TypedDict):
 
     item_effects: dict[str, ItemEffectsJSON]
     item_raid_drops: dict[str, ItemRaidDropJSON]
+    craft_amounts: dict[str, int]
 
 
 class Buh(TypedDict):
@@ -181,6 +182,7 @@ async def _fetch_raw_item_data(rf: RavenNest):
     await f.aclose()
     item_effects: dict[str, ItemEffectsJSON] = a["item_effects"]
     item_raid_drops: dict[str, ItemRaidDropJSON] = a["item_raid_drops"]
+    craft_amounts: dict[str, int] = a["craft_amounts"]
 
     item_effects_strings = list(item_effects.keys())
     item_raid_drops_strings = list(item_raid_drops.keys())
@@ -287,6 +289,8 @@ async def _fetch_raw_item_data(rf: RavenNest):
                 item_a["craft_ingredients"].append(
                     {"item_id": ingredient["itemId"], "amount": ingredient["amount"]}
                 )
+            if item["id"] in craft_amounts:
+                item_a["craft_amount"] = craft_amounts[item["id"]]
         if drop:
             item_a["drop_skill"] = skills[drop["requiredSkill"]]
             item_a["drop_level"] = drop["levelRequirement"]
@@ -462,6 +466,9 @@ class Item:
         self.gear_stats: str | None = data.get("gear_stats")
         self.craft_skill: Skills | None = _getenum_or_none(data["craft_skill"], Skills)
         self.craft_level: int = data.get("craft_level", 0)
+        # How many one make gives. RavenNest's recipe API leaves it out
+        # (see scripts/create_internal_game_data.py).
+        self.craft_amount: int = data.get("craft_amount", 1)
         self.min_success_rate: float = data.get("min_success_rate", 0.0)
         self.max_success_rate: float = data.get("max_success_rate", 0.0)
         self.preparation_time: int = data.get("preperation_time", 0)
@@ -664,11 +671,40 @@ def _parse_sockets(sockets: str | None) -> list[str]:
     return [x.strip() for x in sockets.split(",") if x.strip()]
 
 
+def _item_or_unknown(item_id: str) -> Item:
+    """The item with this id, or a stand-in named "Unknown item" that has only the id.
+
+    RavenNest can add items after the table was loaded, and one of those
+    shouldn't stop a whole character or the marketplace from parsing.
+    """
+    item = _items_id_data.get(item_id)
+    if item is not None:
+        return item
+    if item_id not in _unknown_item_ids:
+        _unknown_item_ids.add(item_id)
+        LOGGER.warning(f"Unknown item {item_id}: the item data is older than RavenNest's")
+    return Item(
+        cast(
+            "InternalItemData",
+            cast(
+                "object",
+                {
+                    "id": item_id,
+                    "name": "Unknown item",
+                    "craft_skill": None,
+                    "drop_skill": None,
+                    "modified": None,
+                },
+            ),
+        )
+    )
+
+
 class CharacterItem:
     """An item in a character's inventory."""
 
     def __init__(self, **kwargs: Any):  # pyright: ignore [reportExplicitAny, reportAny]
-        self.item: Item = _items_id_data[kwargs.get("itemId", "")]
+        self.item: Item = _item_or_unknown(cast("str", kwargs.get("itemId", "")))
         self.amount: int = kwargs.get("amount", 0)
         self.equipped: bool = kwargs.get("equipped", False)
         self.soulbound: bool = kwargs.get("soulbound", False)
@@ -1041,6 +1077,9 @@ class Character:
         self.in_onsen: bool = state["inOnsen"]
         self.is_resting: bool = self.in_onsen
         self.has_joined_dungeon: bool = state["joinedDungeon"]
+        # In the tower or one of its towns; `island` is still the one they left.
+        # Only games from v0.9.8.5a on report it.
+        self.in_tower: bool = bool(state.get("inTower"))
         self.exp_per_hour: int = state["expPerHour"]
         if not self.exp_per_hour:
             self.exp_per_hour = 0
@@ -1076,6 +1115,7 @@ class Character:
         self.auto_join_raid_count: int = state["autoJoinRaidCounter"]
         if state["autoJoinRaidCounter"] == _big_int_max:
             self.auto_join_raid_count = cast("int", math.inf)
+        self.auto_join_tower: bool = bool(state.get("autoJoinTower"))
         self.is_auto_resting: bool = state["isAutoResting"]
         self.auto_rest_start: int = state["autoRestStart"]
         self.auto_rest_target: int = state["autoRestTarget"]
@@ -1244,7 +1284,7 @@ class MarketplaceItem:
         self._rf_api: RavenNest = rfapi
         self.seller_char_id: str = kwargs.get("sellerCharacterId", "")
         self._seller_user_id: str = kwargs.get("sellerUserId", "")
-        self.item: Item = _items_id_data[kwargs.get("itemId", "")]
+        self.item: Item = _item_or_unknown(cast("str", kwargs.get("itemId", "")))
         self.amount: int = kwargs.get("amount", 0)
         self.price_per_item: int = kwargs.get("pricePerItem", 0)
         self.expires: datetime = _parse_time(
@@ -1874,6 +1914,7 @@ _items_name_data: dict[str, Item] = {}
 _items_id_data: dict[str, Item] = {}
 _items_names: list[str] = []
 _items_list: list[Item] = []
+_unknown_item_ids: set[str] = set()
 
 
 def _load_item_data(item_list: list[InternalItemData]):
@@ -1883,6 +1924,7 @@ def _load_item_data(item_list: list[InternalItemData]):
     _items_id_data.clear()
     _items_names.clear()
     _items_list.clear()
+    _unknown_item_ids.clear()
 
     _items = item_list
     for item in _items:
